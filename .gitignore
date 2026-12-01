@@ -1,0 +1,10 @@
+# Runtime files and local credentials must not be committed.
+.env
+.env.*
+credentials.json
+*.pem
+*.key
+*.zone
+__pycache__/
+*.py[cod]
+.venv/
