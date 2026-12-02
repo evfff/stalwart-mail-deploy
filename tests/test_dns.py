@@ -77,6 +77,15 @@ class ExportTests(unittest.TestCase):
         self.assertTrue(all(len(p) <= 255 for p in record.strings))
         self.assertEqual(helper.txt_value(record).decode(), f'v=DKIM1; k=rsa; h=sha256; p={RSA}')
 
+    def test_manual_keeps_cname_absolute_and_each_dkim_on_its_own_line(self):
+        output = helper.manual_zone(helper.export_zone(DOMAIN, IP, raw_dns()))
+        for owner in helper.ALIASES:
+            self.assertIn(f'Тип: CNAME\nИмя: {owner}\nTTL: 3600\nЗначение: mail.{DOMAIN}\n', output)
+        self.assertIn(f'Имя: v1-rsa-20000101._domainkey\nTTL: 3600\nЗначение: v=DKIM1; k=rsa; h=sha256; p={RSA}\n', output)
+        self.assertIn(f'Имя: v1-ed25519-20000101._domainkey\nTTL: 3600\nЗначение: v=DKIM1; k=ed25519; p={ED}\n', output)
+        self.assertIn(f'Приоритет: 0\nВес: 1\nПорт: 993\nЗначение: mail.{DOMAIN}\n', output)
+        self.assertIn(f'PTR {IP} → mail.{DOMAIN}', output)
+
     def test_rejects_unready_or_conflicting_records(self):
         for old, bad, error in (
             (ED, 'placeholder', 'Ed25519|ed25519'),

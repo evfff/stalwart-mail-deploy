@@ -12,12 +12,23 @@ if ! command -v ufw >/dev/null || ! ufw status | grep -Fx 'Status: active' >/dev
 fi
 iptables -C DOCKER-USER -j ufw-user-forward >/dev/null 2>&1 || fail 'Нет штатной связки DOCKER-USER → ufw-user-forward (см. README).'
 
+show_dns() {
+    local manual="$STATE/$DOMAIN.dns-manual.txt"
+    "$PY" -I "$LIB/dns.py" manual "$ZONE" | put "$manual" 0644
+    info "BIND для импорта: $ZONE. Значения для ручного ввода: $manual."
+    if [[ -t 3 ]]; then
+        cat -- "$manual" >&3
+    else
+        cat -- "$ZONE" >&3
+    fi
+}
+
 if [[ -f $BASE/domain ]]; then
     load_state
     [[ ! -e $STATE/stage3 ]] || fail 'Финализация уже начиналась. Продолжай шагом 03, не переустанавливай.'
     if [[ -s $ZONE ]]; then
         info "Зона уже сформирована: $ZONE"
-        cat -- "$ZONE" >&3
+        show_dns
         exit 0
     fi
     info "Возобновление установки $DOMAIN, IPv4 $PUBLIC (локальный $BIND)."
@@ -153,6 +164,5 @@ done
 "$PY" "$LIB/dns.py" export "$DOMAIN" "$PUBLIC" "$STATE/stalwart.zone" > "$STATE/export.pending"
 [[ -s $STATE/export.pending ]] || fail 'Stalwart не вернул полноценный файл зоны.'
 put "$ZONE" 0644 < "$STATE/export.pending"
-info "Готово: $ZONE. Это добавление к зоне, не замена зоны целиком."
-info "В панели хостера отдельно: PTR $PUBLIC → $H. Cloudflare — DNS only. Для миграции согласуй переключение MX: SMTP будет открыт только на шаге 03."
-cat -- "$ZONE" >&3
+info "Это добавление к зоне, не замена зоны целиком. Для миграции согласуй переключение MX: SMTP будет открыт только на шаге 03."
+show_dns

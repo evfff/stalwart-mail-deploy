@@ -437,8 +437,15 @@ def compare_at(server, recursive, origin, expected, delegation, ip):
         response = get(name, kind)
         actual = answer(response, name, kind, aliases=kind == "AAAA")
         if comparable(actual, kind, owner) != comparable(values, kind, owner):
-            published = [rr.to_text() for rr in sorted(actual, key=lambda rr: rr.to_text())]
-            errors.append(f"{name} {kind}: не совпадает с .zone; ответ: {' | '.join(published) or 'пусто'}")
+            if kind == "TXT" and DKIM.fullmatch(owner):
+                errors.append(f"{name} TXT: DKIM не совпадает; замени значение целиком из --manual (одна строка, одна TXT).")
+            else:
+                published = [rr.to_text() for rr in sorted(actual, key=lambda rr: rr.to_text())]
+                hint = ""
+                if kind == "CNAME" and len(values) == 1:
+                    target = next(iter(values)).target.to_text(omit_final_dot=True)
+                    hint = f"; в поле Value укажи {target} целиком"
+                errors.append(f"{name} {kind}: не совпадает с .zone; ответ: {' | '.join(published) or 'пусто'}{hint}")
         if kind == "AAAA" and response.rcode() == dns.rcode.NXDOMAIN:
             errors.append(f"{name} AAAA: NXDOMAIN (ожидался существующий хост без IPv6)")
     if recursive:
@@ -491,7 +498,7 @@ def ptr_issues(ip, origin):
     return issues
 
 
-def check_zone(text, strict_ptr=False):
+def load_expected(text):
     zone = parse_zone(text)
     origin = origin_for(zone.origin.to_text())
     expected = records(zone)
@@ -505,6 +512,42 @@ def check_zone(text, strict_ptr=False):
             normalized.get((owner, kind), set()), kind, owner
         ):
             raise ValueError(f".zone: {owner} {kind} отличается от ожидаемого почтового набора; пересобери export")
+    return origin, ip, expected
+
+
+def manual_zone(text):
+    origin, ip, expected = load_expected(text)
+    domain = origin.to_text(omit_final_dot=True)
+    lines = [f"DNS для {domain} — ручной ввод в панели",
+             "Каждый блок — отдельная запись. Это не файл для импорта.",
+             "CNAME: полное имя без финальной точки; не сокращать до mail.",
+             "TXT: копируй только строку «Значение», без кавычек и скобок.",
+             "RSA и Ed25519 — два разных имени. Длинный RSA вставляй одной строкой.",
+             "Не добавляй AAAA к почтовым именам. В Cloudflare — DNS only."]
+    for (owner, kind), values in sorted(expected.items(), key=lambda entry: (entry[0][1], entry[0][0])):
+        for rr in sorted(values, key=lambda x: x.to_text()):
+            lines.extend(("", f"Тип: {kind}", f"Имя: {owner}", f"TTL: {TTL}"))
+            if kind == "TXT":
+                value = txt_value(rr).decode("ascii")
+                if any(ord(ch) < 32 or ord(ch) > 126 for ch in value):
+                    raise ValueError(f"{owner} TXT: управляющие символы не подходят для ручного ввода")
+            elif kind in ("MX", "SRV"):
+                lines.append(f"Приоритет: {rr.preference if kind == 'MX' else rr.priority}")
+                if kind == "SRV":
+                    lines.extend((f"Вес: {rr.weight}", f"Порт: {rr.port}"))
+                value = rr.exchange if kind == "MX" else rr.target
+                value = value.to_text(omit_final_dot=True)
+            elif kind == "CNAME":
+                value = rr.target.to_text(omit_final_dot=True)
+            else:
+                value = rr.to_text()
+            lines.append(f"Значение: {value}")
+    lines.extend(("", f"Отдельно в панели хостера: PTR {ip} → mail.{domain}"))
+    return "\n".join(lines) + "\n"
+
+
+def check_zone(text, strict_ptr=False):
+    origin, ip, expected = load_expected(text)
     delegation = delegated_nameservers(origin)
     print(f"Делегирование {origin}: {', '.join(str(host) for host in sorted(delegation))}")
     ok = True
@@ -541,12 +584,18 @@ def main():
     check = commands.add_parser("check", help="read-only check against delegation and two public resolvers")
     check.add_argument("zone_file", type=Path, metavar="DOMAIN.zone")
     check.add_argument("--strict-ptr", action="store_true", help="treat missing/wrong PTR as an error")
+    manual = commands.add_parser("manual", help="print copy/paste values for a DNS web panel; offline")
+    manual.add_argument("zone_file", type=Path, metavar="DOMAIN.zone")
     args = parser.parse_args()
     try:
         if args.command == "export":
             sys.stdout.write(export_zone(args.domain, args.ipv4, args.raw_file.read_text(encoding="utf-8-sig")))
             return 0
-        return check_zone(args.zone_file.read_text(encoding="utf-8-sig"), args.strict_ptr)
+        text = args.zone_file.read_text(encoding="utf-8-sig")
+        if args.command == "manual":
+            sys.stdout.write(manual_zone(text))
+            return 0
+        return check_zone(text, args.strict_ptr)
     except (ValueError, OSError, dns.exception.DNSException, QueryError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
