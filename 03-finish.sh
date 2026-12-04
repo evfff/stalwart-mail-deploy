@@ -66,12 +66,16 @@ nginx_apply "$STATE/nginx.https"
 
 https() {
     local host=$1; shift
-    curl -fsS --max-time 15 --resolve "$host:443:127.0.0.1" "$@"
+    # Stalwart отклоняет loopback в X-Forwarded-For. Имя/SNI сохраняем,
+    # но подключаемся к назначенному IPv4 хоста, без зависимости от hairpin NAT.
+    # После reload nginx новый listener может появиться с небольшой задержкой.
+    curl -fsS --max-time 15 --retry 5 --retry-connrefused --retry-delay 1 \
+        --resolve "$host:443:$BIND" "$@"
 }
 https "$H" -o /dev/null "https://$H/account"
 https "$W" -o /dev/null "https://$W/"
 # JMAP discovery может требовать авторизации; заголовок передаём curl через stdin, не argv.
-"$PY" - "$DOMAIN" "$STATE/credentials.json" <<'PY' | https "$H" -K - "https://$H/.well-known/jmap" | "$PY" -c 'import json, sys; x=json.load(sys.stdin); assert x["apiUrl"].startswith("https://" + sys.argv[1] + "/")' "$H"
+"$PY" - "$DOMAIN" "$STATE/credentials.json" <<'PY' | https "$H" -K - "https://$H/jmap/session" | "$PY" -c 'import json, sys; x=json.load(sys.stdin); assert x["apiUrl"].startswith("https://" + sys.argv[1] + "/")' "$H"
 import base64, json, sys
 with open(sys.argv[2]) as f:
     password = json.load(f)['postmaster_password']
