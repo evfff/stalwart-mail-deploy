@@ -314,10 +314,24 @@ def wire_query(server, name, kind, *, recursive):
     query = dns.message.make_query(name, kind, use_edns=0, payload=1232)
     if not recursive:
         query.flags &= ~dns.flags.RD
-    try:
-        response, _ = dns.query.udp_with_fallback(query, server, timeout=TIMEOUT)
-    except (OSError, dns.exception.DNSException) as exc:
-        raise QueryError(f"{server} {name} {kind}: {exc}") from exc
+    # udp_with_fallback handles TC truncation, but NOT lost UDP packets.
+    # Retry only transport failures; an actual DNS answer is never hidden.
+    failures = []
+    response = None
+    for attempt in range(2):
+        timeout = TIMEOUT * (attempt + 1)
+        try:
+            response, _ = dns.query.udp_with_fallback(query, server, timeout=timeout)
+            break
+        except (OSError, dns.exception.DNSException) as exc:
+            failures.append(f"UDP: {type(exc).__name__}")
+        try:
+            response = dns.query.tcp(query, server, timeout=timeout * 2)
+            break
+        except (OSError, dns.exception.DNSException) as exc:
+            failures.append(f"TCP: {type(exc).__name__}")
+    if response is None:
+        raise QueryError(f"{server} {name} {kind}: нет ответа после UDP/TCP и повторов ({'; '.join(failures)})")
     code = response.rcode()
     if code not in (dns.rcode.NOERROR, dns.rcode.NXDOMAIN):
         raise QueryError(f"{server} {name} {kind}: {dns.rcode.to_text(code)}")
