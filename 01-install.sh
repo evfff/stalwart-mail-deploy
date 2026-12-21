@@ -135,7 +135,12 @@ probe_outbound25 || true
 install -d -m 0755 /opt/stalwart /opt/webmail
 install -d -m 0750 -o 2000 -g 2000 /opt/stalwart/etc /opt/stalwart/data /opt/stalwart/etc/certs
 if [[ ! -s /opt/stalwart/.env ]]; then
-    "$PY" -c 'import secrets; print("STALWART_RECOVERY_ADMIN=admin:" + secrets.token_urlsafe(32))' | put /opt/stalwart/.env 0600
+    "$PY" -c 'import secrets
+while True:
+    password = secrets.token_urlsafe(32)
+    if password[0].isalnum():
+        break
+print("STALWART_RECOVERY_ADMIN=admin:" + password)' | put /opt/stalwart/.env 0600
 fi
 unset STALWART_RECOVERY_ADMIN
 # Закрепляем реально скачанные образы, чтобы повторный запуск не обновил стек незаметно.

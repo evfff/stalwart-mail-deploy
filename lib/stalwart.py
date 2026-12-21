@@ -124,7 +124,7 @@ def credentials(state):
     try:
         data = json.loads(private_read(path))
     except FileNotFoundError:
-        data = {name: secrets.token_urlsafe(32) for name in names}
+        data = {name: new_password() for name in names}
         atomic_write(path, json.dumps(data) + '\n')
         return data
     except ValueError:
@@ -133,6 +133,14 @@ def credentials(state):
                                             PASSWORD_RE.fullmatch(data[name]) for name in names):
         raise DeployError('credentials.json is invalid')
     return data
+
+
+def new_password():
+    """Avoid a leading '-' or '_' in generated credentials."""
+    while True:
+        value = secrets.token_urlsafe(32)
+        if value[0].isalnum():
+            return value
 
 
 def docker_cmd(args, *, step, timeout=15):

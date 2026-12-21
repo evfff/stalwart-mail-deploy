@@ -52,6 +52,8 @@ class StalwartTests(unittest.TestCase):
             first = sw.credentials(state)
             self.assertEqual(first, sw.credentials(state))
             self.assertNotEqual(first['mail_admin_password'], first['postmaster_password'])
+            self.assertTrue(first['mail_admin_password'][0].isalnum())
+            self.assertTrue(first['postmaster_password'][0].isalnum())
             self.assertEqual(stat.S_IMODE((state / 'credentials.json').stat().st_mode), 0o600)
 
     def test_account_rerun_updates_alias_without_resetting_credentials(self):
