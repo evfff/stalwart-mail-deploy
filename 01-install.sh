@@ -39,7 +39,7 @@ else
     DOMAIN=${DOMAIN,,}; DOMAIN=${DOMAIN%.}
     read -r -p 'Публичный IPv4 для DNS: ' PUBLIC
     read -r -p "Локальный IPv4 для входящей почты [$PUBLIC]: " BIND; BIND=${BIND:-$PUBLIC}
-    read -r -p "Email для Let's Encrypt (уже рабочий, вне нового домена): " EMAIL
+    EMAIL="postmaster@$DOMAIN"
     read -r -p 'Образ Stalwart [stalwartlabs/stalwart:v1]: ' SW_IMAGE; SW_IMAGE=${SW_IMAGE:-stalwartlabs/stalwart:v1}
     read -r -p 'Образ Bulwarkmail [ghcr.io/bulwarkmail/webmail:latest]: ' WM_IMAGE; WM_IMAGE=${WM_IMAGE:-ghcr.io/bulwarkmail/webmail:latest}
     "$PY" - "$DOMAIN" "$PUBLIC" "$BIND" "$EMAIL" "$SW_IMAGE" "$WM_IMAGE" <<'PY'
